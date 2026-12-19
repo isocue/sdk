@@ -1,0 +1,30 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "isocue"
+version = "0.1.0"
+description = "Isocue — The Real-Time Human Layer for Multimodal AI (Apache-2.0 SDK & lane0-audit CLI)"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+livekit = []
+pipecat = []
+
+[project.scripts]
+lane0-audit = "isocue.cli_lane0:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3.0",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/isocue"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

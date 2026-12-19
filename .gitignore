@@ -1,0 +1,26 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+dist/
+build/
+*.egg-info/
+node_modules/
+.DS_Store
+
+# Isocue secrets, local tool state & forbidden binaries
+.env
+.env.*
+.dev.vars
+.wrangler/
+*.whl
+*.onnx
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.mp4
+*.mkv
+*.mov
+*.wav
+*.flac
