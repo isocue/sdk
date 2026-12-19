@@ -2,7 +2,7 @@
 
 **The real-time human layer for multimodal AI.** Apache-2.0 Python SDK: canonical `BehaviorStream` (`tables@1`)
 types, the causal `voice.acoustics.v1` acoustics kernel, SHA-256-pinned ONNX weights, and the `lane0-audit`
-confound auditor. TypeScript types for the same contract ship as [`@isocue/stream`](js/README.md).
+confound auditor. TypeScript types for the same contract ship as [`@isocue/stream`](js/README.md) (and the unscoped [`isocue`](js-unscoped/README.md) umbrella package).
 
 ```bash
 pip install isocue
@@ -50,7 +50,7 @@ is never cached. Set `ISOCUE_WEIGHTS_DIR=/path/to/dir` to run fully offline from
 make test          # unit invariants in < 5 s: no network, no real weights
 make check-slow    # real Silero v5 ONNX: latency budget, speech detection, chunk invariance
 make build-check   # sdist + wheel into a temp dir, then a fresh-venv install smoke test
-make js-check      # @isocue/stream: npm ci, build, npm pack --dry-run
+make js-check      # @isocue/stream & isocue: npm ci, build, npm pack --dry-run
 ```
 
 Repository rules: zero PyTorch; zero committed audio, video, images or weight binaries (tests synthesize audio in

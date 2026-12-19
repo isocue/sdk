@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -21,7 +22,9 @@ from isocue.stream import (
     UnreadSpan,
 )
 
-TS_INDEX = Path(__file__).resolve().parents[1] / "js" / "src" / "index.ts"
+SDK_ROOT = Path(__file__).resolve().parents[1]
+TS_INDEX = SDK_ROOT / "js" / "src" / "index.ts"
+TS_UNSCOPED_DIR = SDK_ROOT / "js-unscoped"
 
 
 def test_vocabularies_are_closed_and_unique() -> None:
@@ -48,6 +51,23 @@ def test_python_and_typescript_vocabularies_match_exactly() -> None:
     assert row_type, "VoiceAcousticsRow missing from js/src/index.ts"
     names = [c.name for c in COLUMNS]
     assert re.findall(r"^\s*(\w+)\??:", row_type.group(1), re.M) == [*names[:2], "track_id", *names[2:]]
+
+
+@pytest.mark.skipif(not TS_UNSCOPED_DIR.exists(), reason="npm packages live in the repository, not in the sdist")
+def test_unscoped_npm_umbrella_reexports_stream_without_duplication() -> None:
+    assert (TS_UNSCOPED_DIR / "src" / "index.ts").read_text(encoding="utf-8").strip() == 'export * from "@isocue/stream";'
+    assert (TS_UNSCOPED_DIR / "LICENSE").read_bytes() == (SDK_ROOT / "LICENSE").read_bytes()
+    stream_pkg = json.loads((SDK_ROOT / "js" / "package.json").read_text(encoding="utf-8"))
+    pkg = json.loads((TS_UNSCOPED_DIR / "package.json").read_text(encoding="utf-8"))
+    assert pkg["name"] == "isocue"
+    assert pkg["version"] == stream_pkg["version"]
+    assert pkg["license"] == "Apache-2.0"
+    assert pkg["type"] == "module"
+    assert pkg["sideEffects"] is False
+    assert pkg["dependencies"] == {"@isocue/stream": f"^{stream_pkg['version']}"}
+    assert pkg["exports"] == {".": {"types": "./dist/index.d.ts", "default": "./dist/index.js"}}
+    assert pkg["main"] == "./dist/index.js" and pkg["types"] == "./dist/index.d.ts"
+    assert pkg["files"] == ["dist"]
 
 
 def test_column_validation_and_header_dict() -> None:

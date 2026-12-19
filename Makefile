@@ -18,6 +18,8 @@ build-check:
 	"$$tmp/venv/bin/python" -c "import isocue.audio, isocue.stream, isocue.weights" && \
 	echo "[OK] sdist + wheel build; fresh-venv install runs lane0-audit and imports the kernels"
 
-# npm types: reproducible install, build, and tarball listing without publishing.
+# npm packages: reproducible install, build, runtime smoke check, and tarball listing without publishing.
 js-check:
 	cd js && npm ci --no-audit --no-fund && npm pack --dry-run
+	cd js-unscoped && npm ci --no-audit --no-fund && npm pack --dry-run && \
+	node --input-type=module -e 'import * as m from "./dist/index.js"; if (m.SCHEMA !== "tables@1" || m.UNREAD_REASONS.length !== 17 || !m.isUnreadReason("SILENCE") || m.isUnreadReason("NOPE")) process.exit(1);'
