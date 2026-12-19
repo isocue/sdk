@@ -1,18 +1,34 @@
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
 name = "isocue"
 version = "0.1.0"
-description = "Isocue — The Real-Time Human Layer for Multimodal AI (Apache-2.0 SDK & lane0-audit CLI)"
-license = { text = "Apache-2.0" }
+description = "Isocue: the real-time human layer for multimodal AI (Apache-2.0 BehaviorStream kernels, voice.acoustics.v1 and the lane0-audit CLI)"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
-dependencies = []
+keywords = ["behavior-stream", "voice-activity-detection", "pitch", "prosody", "confound-audit", "onnx"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Topic :: Multimedia :: Sound/Audio :: Analysis",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Typing :: Typed",
+]
+dependencies = [
+    "numpy>=2.0",
+    "onnxruntime>=1.20",
+]
 
-[project.optional-dependencies]
-livekit = []
-pipecat = []
+[project.urls]
+Homepage = "https://isocue.com"
+Repository = "https://github.com/isocue/sdk"
 
 [project.scripts]
 lane0-audit = "isocue.cli_lane0:main"
@@ -25,6 +41,14 @@ dev = [
 [tool.hatch.build.targets.wheel]
 packages = ["src/isocue"]
 
+[tool.hatch.build.targets.sdist]
+include = ["/src", "/tests", "/README.md", "/LICENSE"]
+
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
+markers = [
+    "slow: opt-in checks needing real ONNX weights (run via `make check-slow`)",
+    "integration: opt-in checks touching the network",
+]
+filterwarnings = ["error"]

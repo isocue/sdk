@@ -1,0 +1,34 @@
+{
+  "name": "@isocue/stream",
+  "version": "0.1.0",
+  "description": "Apache-2.0 TypeScript types for the Isocue BehaviorStream (tables@1) contract",
+  "license": "Apache-2.0",
+  "homepage": "https://isocue.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/isocue/sdk.git",
+    "directory": "js"
+  },
+  "keywords": ["isocue", "behavior-stream", "tables@1", "multimodal", "types"],
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": ["dist"],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "prepack": "npm run build"
+  },
+  "devDependencies": {
+    "typescript": "^7.1.2"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}
