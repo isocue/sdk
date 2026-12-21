@@ -113,6 +113,23 @@ def _as_pcm(pcm: Any) -> np.ndarray:
     return out
 
 
+def decode_pcm(pcm: Any, pending: bytes = b"") -> tuple[np.ndarray, bytes]:
+    """The sdk kernels' PCM decode: `(float32 samples, bytes still pending)`.
+
+    int16 or float arrays decode as in `_as_pcm`; `bytes`/`bytearray` (or a byte `memoryview`) are int16 LE samples
+    split anywhere, so half a sample waits in `pending` for the next chunk. A typed `memoryview` keeps its format.
+    """
+    if isinstance(pcm, memoryview) and pcm.format in ("B", "b", "c"):
+        pcm = pcm.tobytes()
+    if isinstance(pcm, (bytes, bytearray)):
+        raw = pending + bytes(pcm)
+        whole = len(raw) - len(raw) % 2
+        return _as_pcm(np.frombuffer(raw[:whole], dtype="<i2")), raw[whole:]
+    if pending:
+        raise ValueError("half of an int16 sample is pending from the previous bytes chunk: keep pushing bytes")
+    return _as_pcm(pcm), b""
+
+
 class VoiceAcoustics:
     """Stateful causal `voice.acoustics.v1` extractor for one mono track (not thread-safe).
 
@@ -199,16 +216,8 @@ class VoiceAcoustics:
         return [UnreadSpan(self._change_us, self._last_us, "SILENCE", "audio", self.track_id, "f0_hz")]
 
     def _decode(self, pcm: Any) -> np.ndarray:
-        if isinstance(pcm, memoryview) and pcm.format in ("B", "b", "c"):
-            pcm = pcm.tobytes()
-        if isinstance(pcm, (bytes, bytearray)):
-            raw = self._byte_tail + bytes(pcm)
-            whole = len(raw) - len(raw) % 2
-            self._byte_tail = raw[whole:]  # a sample split across chunks waits for its second byte
-            return _as_pcm(np.frombuffer(raw[:whole], dtype="<i2"))
-        if self._byte_tail:
-            raise ValueError("half of an int16 sample is pending from the previous bytes chunk: keep pushing bytes")
-        return _as_pcm(pcm)
+        samples, self._byte_tail = decode_pcm(pcm, self._byte_tail)  # a sample split across chunks waits
+        return samples
 
     def _feed_vad(self, new: np.ndarray, unread: list[UnreadSpan]) -> None:
         self._vad_buf = np.concatenate((self._vad_buf, new))

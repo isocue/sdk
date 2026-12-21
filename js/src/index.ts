@@ -134,6 +134,20 @@ export interface VoiceAcousticsRow extends StepRow {
   clause_count: number;
 }
 
+/**
+ * `voice.rcs_expressive.v1` (`isocue-voice-rcs`) steps row on the 10 ms grid (`pts_us` = end of hop): one
+ * probability per head the loaded weights carry: contrastive word stress, laughter (quiet and overlapping
+ * included), acoustic fillers.
+ */
+export interface VoiceRCSRow extends StepRow {
+  pts_us: number;
+  step_idx: number;
+  track_id: TrackId;
+  stress_prob?: number;
+  laugh_prob?: number;
+  filler_prob?: number;
+}
+
 /** Type guard for the closed 17-code unread vocabulary. */
 export function isUnreadReason(value: unknown): value is UnreadReason {
   return typeof value === "string" && (UNREAD_REASONS as readonly string[]).includes(value);

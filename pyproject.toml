@@ -5,12 +5,15 @@ build-backend = "hatchling.build"
 [project]
 name = "isocue"
 version = "0.1.0"
-description = "Isocue: the real-time human layer for multimodal AI (Apache-2.0 BehaviorStream kernels, voice.acoustics.v1 and the lane0-audit CLI)"
+description = "Isocue: the real-time human layer for multimodal AI (Apache-2.0 BehaviorStream kernels, voice.acoustics.v1, the isocue-voice-rcs streaming runner, LiveKit/Pipecat plugins and the lane0-audit CLI)"
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
-keywords = ["behavior-stream", "voice-activity-detection", "pitch", "prosody", "confound-audit", "onnx"]
+keywords = [
+    "behavior-stream", "voice-activity-detection", "pitch", "prosody", "laughter", "filler-words", "word-stress",
+    "confound-audit", "onnx", "livekit", "pipecat",
+]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
@@ -26,6 +29,10 @@ dependencies = [
     "onnxruntime>=1.20",
 ]
 
+[project.optional-dependencies]
+livekit = ["livekit>=1.0"]
+pipecat = ["pipecat-ai>=1.0"]
+
 [project.urls]
 Homepage = "https://isocue.com"
 Repository = "https://github.com/isocue/sdk"
@@ -35,6 +42,7 @@ lane0-audit = "isocue.cli_lane0:main"
 
 [dependency-groups]
 dev = [
+    "onnx>=1.17",  # tests build tiny ONNX graphs in tmp_path (zero committed binaries)
     "pytest>=8.3.0",
 ]
 

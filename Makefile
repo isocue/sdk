@@ -15,7 +15,7 @@ build-check:
 	uv venv -q "$$tmp/venv" && \
 	uv pip install -q --python "$$tmp/venv/bin/python" "$$tmp"/dist/*.whl && \
 	"$$tmp/venv/bin/lane0-audit" --help >/dev/null && \
-	"$$tmp/venv/bin/python" -c "import isocue.audio, isocue.stream, isocue.weights" && \
+	"$$tmp/venv/bin/python" -c "import isocue.audio, isocue.stream, isocue.weights, isocue.voice_rcs, isocue.plugins.livekit" && \
 	echo "[OK] sdist + wheel build; fresh-venv install runs lane0-audit and imports the kernels"
 
 # npm packages: reproducible install, build, runtime smoke check, and tarball listing without publishing.
