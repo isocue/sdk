@@ -89,6 +89,15 @@ on the sample clock (their input frames carry no timestamps). Pass a loaded `ses
 - `isocue.plugins.pipecat.VoiceRCSProcessor` forwards every frame first, then reads each `InputAudioRawFrame` (one
   stream per `UserAudioRawFrame.user_id`) and pushes its events downstream in a `BehaviorStreamFrame`, a
   `SystemFrame` that stays behind its audio and survives interruptions. `StartFrame` starts fresh streams.
+- `VoiceRCSProcessor(emit_perception=True)` also speaks Pipecat's expressive-conversation protocol, which Pipecat
+  marks Alpha (it may change between releases). Place the processor after STT and before the user aggregator. Each
+  final `TranscriptionFrame` then carries `laughter` and `filler` signals: the user's highest `laugh_prob` and
+  `filler_prob` since their previous final transcription, rounded to 2 decimals and merged into any reading the
+  frame already has. A window with no audio adds nothing, and `StartFrame`, `EndFrame` and `CancelFrame` clear every
+  window. The signals are declared in a `PerceptionMetadataFrame` after the `StartFrame`, together with any earlier
+  producer's, and the LLM reads them with `PipelineParams(enable_expressive_conversation=True)`. Word stress stays
+  on the `BehaviorStreamFrame`s only. **These probabilities are uncalibrated** until Isocue's evaluation publishes
+  operating points.
 
 Written against `livekit` 1.4 and `pipecat-ai` 1.19; the tests drive both plugins with mock frames, offline.
 

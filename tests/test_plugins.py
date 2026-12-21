@@ -1,6 +1,7 @@
 """LiveKit and Pipecat plugins on mock frames, offline: neither framework is installed in the test env, so the stubs
 below mirror exactly the API surface the plugins use (livekit 1.4 `rtc.AudioFrame`/`AudioStream`, pipecat-ai 1.19
-`Frame` dataclasses and `FrameProcessor`), as read from those releases' sources."""
+`Frame` dataclasses, `FrameProcessor` and the Alpha `pipecat.expressive.perception`), as read from those releases'
+sources."""
 
 from __future__ import annotations
 
@@ -16,7 +17,7 @@ from typing import Any
 
 import numpy as np
 import pytest
-from conftest import SR, speechlike
+from conftest import SR, session_of, speechlike, step_graph
 
 import isocue.plugins
 from isocue.plugins import livekit as lk
@@ -241,6 +242,78 @@ class UserAudioRawFrame(InputAudioRawFrame):
     user_id: str = ""
 
 
+@dataclass
+class TranscriptionFrame(TextFrame):
+    """Final transcription; Interim and Eager transcriptions are siblings under TextFrame, not subclasses."""
+
+    user_id: str
+    timestamp: str
+    language: Any | None = None
+    result: Any | None = None
+    finalized: bool = False
+    speaker: Any | None = None
+    perception: list[Any] | None = field(default=None, kw_only=True)
+
+
+@dataclass
+class InterimTranscriptionFrame(TextFrame):
+    user_id: str
+    timestamp: str
+    language: Any | None = None
+    result: Any | None = None
+    speaker: Any | None = None
+    perception: list[Any] | None = field(default=None, kw_only=True)
+
+
+@dataclass
+class ServiceMetadataFrame(SystemFrame):
+    service_name: str
+    user_turn_strategies: Any | None = field(default=None, kw_only=True)
+
+
+@dataclass
+class PerceptionMetadataFrame(ServiceMetadataFrame):
+    perception: Any  # PerceptionCapabilities
+
+
+@dataclass
+class PerceptionSignal:
+    """pipecat.expressive.perception (1.19, Alpha): a signal is read as labels or as a value."""
+
+    name: str
+    labels: list[tuple[str, float]] = field(default_factory=list)
+    value: float | None = None
+
+
+@dataclass
+class PerceptionTerm:
+    name: str
+    description: str = ""
+    labels: list[str] = field(default_factory=list)
+
+
+@dataclass
+class PerceptionCapabilities:
+    signals: list[PerceptionTerm] = field(default_factory=list)
+
+    def merge(self, other: PerceptionCapabilities) -> PerceptionCapabilities:
+        """Earlier producer's terms first; a shared name keeps the first non-empty description (1.19 behavior)."""
+        terms = {t.name: t for t in self.signals}
+        for t in other.signals:
+            old = terms.get(t.name)
+            terms[t.name] = t if old is None else PerceptionTerm(t.name, old.description or t.description, old.labels)
+        return PerceptionCapabilities(list(terms.values()))
+
+
+def merge_perception(merged: list[PerceptionSignal] | None, reading: list[PerceptionSignal]) -> list[PerceptionSignal]:
+    """Per signal name the higher value (1.19 behavior for value signals; label signals pass through here)."""
+    signals = {s.name: s for s in merged or []}
+    for s in reading:
+        old = signals.get(s.name)
+        signals[s.name] = s if old is None else PerceptionSignal(s.name, value=max(old.value, s.value))
+    return list(signals.values())
+
+
 class FrameDirection(enum.Enum):
     DOWNSTREAM = 1
     UPSTREAM = 2
@@ -253,12 +326,14 @@ class FrameProcessor:
         self.name = name or type(self).__name__
         self.base_seen: list[Frame] = []
         self.pushed: list[tuple[Frame, FrameDirection]] = []
+        self.perception_at_push: list[Any] = []  # what a frame carried at the moment it was forwarded
 
     async def process_frame(self, frame: Frame, direction: FrameDirection) -> None:
         self.base_seen.append(frame)
 
     async def push_frame(self, frame: Frame, direction: FrameDirection = FrameDirection.DOWNSTREAM) -> None:
         self.pushed.append((frame, direction))
+        self.perception_at_push.append(getattr(frame, "perception", None))
 
 
 @pytest.fixture
@@ -275,14 +350,22 @@ def pipecat(monkeypatch):
         TextFrame,
         InputAudioRawFrame,
         UserAudioRawFrame,
+        TranscriptionFrame,
+        InterimTranscriptionFrame,
+        ServiceMetadataFrame,
+        PerceptionMetadataFrame,
     ):
         setattr(frames_mod, cls.__name__, cls)
     processor_mod = types.ModuleType("pipecat.processors.frame_processor")
     processor_mod.FrameDirection, processor_mod.FrameProcessor = FrameDirection, FrameProcessor
-    for name in ("pipecat", "pipecat.frames", "pipecat.processors"):
+    perception_mod = types.ModuleType("pipecat.expressive.perception")
+    for obj in (PerceptionSignal, PerceptionTerm, PerceptionCapabilities, merge_perception):
+        setattr(perception_mod, obj.__name__, obj)
+    for name in ("pipecat", "pipecat.frames", "pipecat.processors", "pipecat.expressive"):
         monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
     monkeypatch.setitem(sys.modules, "pipecat.frames.frames", frames_mod)
     monkeypatch.setitem(sys.modules, "pipecat.processors.frame_processor", processor_mod)
+    monkeypatch.setitem(sys.modules, "pipecat.expressive.perception", perception_mod)
     sys.modules.pop("isocue.plugins.pipecat", None)
     yield importlib.import_module("isocue.plugins.pipecat")
     sys.modules.pop("isocue.plugins.pipecat", None)
@@ -374,3 +457,111 @@ def test_pipecat_without_a_session_or_framework_fails_closed(pipecat, monkeypatc
     sys.modules.pop("isocue.plugins.pipecat", None)
     with pytest.raises(ImportError, match=r"isocue\[pipecat\]"):
         importlib.import_module("isocue.plugins.pipecat")
+
+
+# --- Pipecat expressive perception (opt-in; Pipecat's Alpha API) -----------------------------------------------------
+
+
+def final(user: str = "", **kw: Any) -> TranscriptionFrame:
+    return TranscriptionFrame(text="hi", user_id=user, timestamp="2026-12-21T12:00:00Z", **kw)
+
+
+def peak(rows: list[dict], user: Any, column: str) -> float:
+    return round(max(r[column] for r in rows if r["track_id"] == user), 2)
+
+
+def reading(rows: list[dict], user: Any) -> list[PerceptionSignal]:
+    return [
+        PerceptionSignal("laughter", value=peak(rows, user, "laugh_prob")),
+        PerceptionSignal("filler", value=peak(rows, user, "filler_prob")),
+    ]
+
+
+def test_pipecat_perception_off_changes_nothing_and_needs_no_expressive_api(pipecat, rcs_session, monkeypatch) -> None:
+    monkeypatch.setitem(sys.modules, "pipecat.expressive", None)
+    monkeypatch.setitem(sys.modules, "pipecat.expressive.perception", None)
+    proc = pipecat.VoiceRCSProcessor(session=rcs_session)
+    earlier = PerceptionMetadataFrame(
+        service_name="reader", perception=PerceptionCapabilities([PerceptionTerm("tone")])
+    )
+    interim, transcript = InterimTranscriptionFrame(text="h", user_id="", timestamp="t"), final()
+    inputs = [StartFrame(), earlier, *audio_frames(stereo_48k(0.5)), interim, transcript, EndFrame()]
+    feed(proc, inputs)
+    assert [f for f, _ in proc.pushed if not isinstance(f, pipecat.BehaviorStreamFrame)] == inputs
+    assert transcript.perception is None and interim.perception is None
+    with pytest.raises(ImportError, match="expressive conversation"):
+        pipecat.VoiceRCSProcessor(session=rcs_session, emit_perception=True)
+
+
+def test_pipecat_perception_reads_each_users_window_into_final_transcriptions(pipecat, rcs_session) -> None:
+    rows: list[dict] = []
+    proc = pipecat.VoiceRCSProcessor(
+        session=rcs_session, emit_perception=True, push_events=False, on_events=lambda b: rows.extend(e.row for e in b)
+    )
+    feed(proc, [StartFrame()])
+    declared = proc.pushed[1][0]  # right behind the StartFrame
+    assert isinstance(declared, PerceptionMetadataFrame) and declared.service_name == proc.name
+    assert [(t.name, bool(t.description)) for t in declared.perception.signals] == [
+        ("laughter", True),
+        ("filler", True),
+    ]
+    alice = audio_frames(stereo_48k(0.6, seed=1), cls=UserAudioRawFrame, user_id="alice")
+    bob = audio_frames(stereo_48k(0.6, seed=2), cls=UserAudioRawFrame, user_id="bob")
+    feed(proc, list(itertools.chain.from_iterable(zip(alice, bob, strict=True))))
+    interim, first = InterimTranscriptionFrame(text="ha", user_id="alice", timestamp="t"), final("alice")
+    feed(proc, [interim, first])
+    assert interim.perception is None and first.perception == reading(rows, "alice")  # interim keeps the window
+    assert proc.perception_at_push[[f for f, _ in proc.pushed].index(first)] == first.perception  # read, then sent on
+    again = final("alice")
+    feed(proc, [again])
+    assert again.perception is None  # nothing heard since: no reading at all, never zeros
+    carried = [PerceptionSignal("laughter", value=0.99), PerceptionSignal("tone", labels=[("neutral", 0.8)])]
+    from_bob = final("bob", perception=list(carried))
+    feed(proc, [from_bob])
+    bob_reading = reading(rows, "bob")
+    assert from_bob.perception == [
+        PerceptionSignal("laughter", value=max(0.99, bob_reading[0].value)),
+        carried[1],
+        bob_reading[1],
+    ]
+    start = len(rows)
+    feed(proc, audio_frames(np.zeros((14400, 2), "<i2"), cls=UserAudioRawFrame, user_id="alice"))  # 0.3 s silence
+    later = final("alice")
+    feed(proc, [later])
+    assert reading(rows[start:], "alice") != reading(rows, "alice")  # the windows tell apart: the test can fail
+    assert later.perception == reading(rows[start:], "alice")
+    assert {s.name for t in (first, from_bob, later) for s in t.perception} == {"laughter", "filler", "tone"}
+
+
+def test_pipecat_perception_declares_after_earlier_producers_and_restarts_windows(pipecat, rcs_session) -> None:
+    proc = pipecat.VoiceRCSProcessor(session=rcs_session, emit_perception=True, push_events=False)
+    signals = [PerceptionTerm("tone", "how the user sounds"), PerceptionTerm("laughter")]
+    earlier = PerceptionMetadataFrame(service_name="voice_reader", perception=PerceptionCapabilities(signals))
+    feed(proc, [StartFrame(), earlier])
+    declared = [f for f, _ in proc.pushed if isinstance(f, PerceptionMetadataFrame)]
+    assert earlier not in declared and len(declared) == 2  # swallowed, then declared again merged with ours
+    merged = declared[-1].perception.signals
+    assert [t.name for t in merged] == ["tone", "laughter", "filler"] and merged[1].description.startswith("Highest")
+    feed(proc, [*audio_frames(stereo_48k(0.3), cls=UserAudioRawFrame, user_id="alice"), StartFrame()])
+    restarted = final("alice")
+    feed(proc, [restarted])
+    assert restarted.perception is None  # a StartFrame starts every window afresh
+    upstream = PerceptionMetadataFrame(service_name="x", perception=PerceptionCapabilities())
+    feed(proc, [upstream], FrameDirection.UPSTREAM)
+    assert proc.pushed[-1] == (upstream, FrameDirection.UPSTREAM)  # only downstream declarations are merged
+    feed(proc, audio_frames(stereo_48k(0.3)))  # plain InputAudioRawFrames: STT names their user ""
+    plain = final("")
+    feed(proc, [plain])
+    assert [s.name for s in plain.perception] == ["laughter", "filler"]
+
+
+def test_pipecat_perception_follows_the_heads_the_weights_carry(pipecat) -> None:
+    proc = pipecat.VoiceRCSProcessor(session=session_of(step_graph(heads=("filler", "stress"))), emit_perception=True)
+    transcript = final()
+    feed(proc, [StartFrame(), *audio_frames(stereo_48k(0.3)), transcript])
+    declared = [f for f, _ in proc.pushed if isinstance(f, PerceptionMetadataFrame)]
+    assert [t.name for t in declared[0].perception.signals] == [s.name for s in transcript.perception] == ["filler"]
+    proc = pipecat.VoiceRCSProcessor(session=session_of(step_graph(heads=("stress",))), emit_perception=True)
+    transcript = final()
+    feed(proc, [StartFrame(), *audio_frames(stereo_48k(0.3)), transcript])
+    assert transcript.perception is None and not any(isinstance(f, PerceptionMetadataFrame) for f, _ in proc.pushed)
